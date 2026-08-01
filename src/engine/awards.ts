@@ -1,4 +1,10 @@
 import { Player, TurnLogEntry } from './types'
+import { handSize } from './deck'
+
+/** What actually decides the game: points earned, minus cards still in hand. */
+export function finalScore(p: Player): number {
+  return p.score - handSize(p.hand)
+}
 
 export interface AwardResult {
   title: string
@@ -77,10 +83,9 @@ export function computeAwards(players: Player[], turnLog: TurnLogEntry[]): Award
   const running: Record<string, number> = {}
   for (const p of players) running[p.id] = 0
   for (const entry of turnLog) {
-    const survived =
-      (entry.outcome === 'lie-succeeded' || entry.outcome === 'skeptic-wrong-truth') && entry.truth === false
     const wasLieAttempt = entry.truth === false
     if (!wasLieAttempt) continue
+    const survived = entry.outcome === 'pile-survives' || entry.outcome === 'skeptic-missed-lie'
     if (survived) {
       running[entry.activePlayerId] = (running[entry.activePlayerId] ?? 0) + 1
       if (running[entry.activePlayerId] > best.streak) {
@@ -133,7 +138,7 @@ export function saveLeaderboard(board: Record<string, LeaderboardEntry>) {
 
 export function recordGameResult(players: Player[], awards: AwardResult[]) {
   const board = loadLeaderboard()
-  const maxScore = Math.max(...players.map((p) => p.score))
+  const maxScore = Math.max(...players.map((p) => finalScore(p)))
   for (const p of players) {
     const key = p.name.trim().toLowerCase()
     const existing = board[key] ?? {
@@ -146,8 +151,8 @@ export function recordGameResult(players: Player[], awards: AwardResult[]) {
     }
     existing.name = p.name
     existing.gamesPlayed += 1
-    existing.totalScore += p.score
-    if (p.score === maxScore) existing.wins += 1
+    existing.totalScore += finalScore(p)
+    if (finalScore(p) === maxScore) existing.wins += 1
     if (awards.find((a) => a.title === 'Best Liar')?.playerId === p.id) existing.bestLiarCount += 1
     if (awards.find((a) => a.title === 'Best Skeptic')?.playerId === p.id) existing.bestSkepticCount += 1
     board[key] = existing

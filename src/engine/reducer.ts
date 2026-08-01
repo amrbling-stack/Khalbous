@@ -1,34 +1,32 @@
-import { CREATURES, Creature, GameState, Player, TurnLogEntry, emptyHand } from './types'
-import { dealHands, deckTotals } from './deck'
 import {
-  generateInstruction,
-  pickPurgeCreature,
-  pickSkeptic,
-  rollPurgeThreshold,
-  rollTurnType,
-  shouldEscalate,
-} from './instructions'
-import { resolveDetective, resolveOpen } from './scoring'
+  CALL_FLOOR,
+  CREATURES,
+  Creature,
+  DETECTIVE_FREQUENCY,
+  GameState,
+  MAX_PLAY_COUNT,
+  Player,
+  TurnLogEntry,
+} from './types'
+import { dealHands, deckTotals, handSize } from './deck'
+import { generateInstruction, pickSkeptic, rollDetectiveTurn } from './instructions'
+import { resolveDetective, resolveOpenCall } from './scoring'
 import { computeAwards, recordGameResult } from './awards'
 
 export type Action =
   | { type: 'START_GAME'; names: string[]; targetRounds: number }
-  | { type: 'DEAL_REVEAL' }
-  | { type: 'DEAL_NEXT' }
-  | { type: 'ACK_TURN_ANNOUNCE' }
-  | { type: 'GATE_OPEN_INSTRUCTION' }
-  | { type: 'ACK_INSTRUCTION' }
+  | { type: 'DEAL_NEXT' } // fired when the hold-to-reveal gesture releases
+  | { type: 'TURN_RELEASE' } // hold-to-reveal released: truth plays instantly, lies go to selection
   | { type: 'SELECT_LIE_CARD'; card: Creature }
-  | { type: 'CONFIRM_PLAYED' }
-  | { type: 'OPEN_CALL_CHEAT'; accuserId: string }
-  | { type: 'OPEN_NO_CALL' }
-  | { type: 'DETECTIVE_GATE_OPEN' }
+  | { type: 'DETECTIVE_GATE_RELEASE' }
   | { type: 'DETECTIVE_ANSWER'; saidLie: boolean }
+  | { type: 'PICK_CALLER'; accuserId: string }
+  | { type: 'TIMEOUT_NO_CALL' }
   | { type: 'CONTINUE_AFTER_RESOLUTION' }
-  | { type: 'ACK_PURGE' }
   | { type: 'TOGGLE_SOUND' }
   | { type: 'TOGGLE_NOTIFICATIONS' }
   | { type: 'NEW_GAME' }
+  | { type: 'RESTORE_STATE'; state: GameState }
 
 function makeId(prefix: string, i: number) {
   return `${prefix}-${i}-${Math.random().toString(36).slice(2, 7)}`
@@ -52,25 +50,17 @@ export function initialState(): GameState {
     phase: 'setup',
     players: [],
     playerCount: 0,
-    copiesPerCreature: 0,
     deckTotal: {} as Record<Creature, number>,
-    claimedCount: { donkey: 0, chicken: 0, rat: 0, hippo: 0, giraffe: 0, cow: 0 },
-    tippedOver: { donkey: false, chicken: false, rat: false, hippo: false, giraffe: false, cow: false },
-    rotationIndex: 0,
-    activePlayerId: null,
-    skepticId: null,
-    turnType: null,
     round: 0,
     targetRounds: 25,
-    roundsSincePurge: 0,
-    nextPurgeThreshold: rollPurgeThreshold(),
-    purgePool: null,
-    purgePoolArmed: false,
-    currentInstruction: null,
-    escalationChain: [],
-    escalationIndex: 0,
+    endReason: null,
     dealingIndex: 0,
-    dealingRevealed: false,
+    pile: { claim: null, cards: [] },
+    rotationIndex: 0,
+    activePlayerId: null,
+    isDetectiveTurn: false,
+    skepticId: null,
+    currentInstruction: null,
     lastResolution: null,
     turnLog: [],
     soundEnabled: true,
@@ -84,52 +74,46 @@ function findPlayer(state: GameState, id: string | null): Player {
   return p
 }
 
-/** Sets up the next round slot: decides Purge vs. normal turn, or ends the game. */
-function startNextRound(state: GameState): GameState {
+/** Begins the next turn, or ends the game if anyone's hand is empty or the round cap is hit. */
+function startNextTurn(state: GameState): GameState {
+  const anyEmpty = state.players.some((p) => handSize(p.hand) === 0)
+  if (anyEmpty) {
+    const awards = computeAwards(state.players, state.turnLog)
+    recordGameResult(state.players, awards)
+    return { ...state, phase: 'awards', endReason: 'empty-hand' }
+  }
+
   const round = state.round + 1
   if (round > state.targetRounds) {
     const awards = computeAwards(state.players, state.turnLog)
     recordGameResult(state.players, awards)
-    return { ...state, round: state.round, phase: 'awards' }
+    return { ...state, phase: 'awards', endReason: 'round-cap' }
   }
 
-  const wantsPurge = state.roundsSincePurge >= state.nextPurgeThreshold && !state.purgePoolArmed
-
-  if (wantsPurge) {
-    const creature = pickPurgeCreature(state.claimedCount, state.deckTotal)
-    const contributions: Record<string, number> = {}
-    const players = state.players.map((p) => {
-      const amount = p.hand[creature]
-      if (amount > 0) contributions[p.id] = amount
-      return { ...p, hand: { ...p.hand, [creature]: 0 } }
-    })
-    const poolCount = Object.values(contributions).reduce((a, b) => a + b, 0)
-    return {
-      ...state,
-      players,
-      round,
-      phase: 'purge-announce',
-      purgePool: { creature, count: poolCount, contributions },
-      purgePoolArmed: true,
-      roundsSincePurge: 0,
-      nextPurgeThreshold: rollPurgeThreshold(),
-      turnType: null,
-      activePlayerId: null,
-      skepticId: null,
-    }
-  }
-
-  const turnType = rollTurnType()
-  const activePlayer = state.players[state.rotationIndex]
+  const active = state.players[state.rotationIndex]
   const nextRotation = (state.rotationIndex + 1) % state.players.length
-  let skepticId: string | null = null
+  const isDetectiveTurn = rollDetectiveTurn(DETECTIVE_FREQUENCY)
+
   let players = state.players
-  if (turnType === 'detective') {
-    skepticId = pickSkeptic(state.players, activePlayer.id)
+  let skepticId: string | null = null
+  if (isDetectiveTurn) {
+    skepticId = pickSkeptic(state.players, active.id)
     players = state.players.map((p) => ({
       ...p,
       stats: { ...p.stats, roundsSinceSkeptic: p.id === skepticId ? 0 : p.stats.roundsSinceSkeptic + 1 },
     }))
+  }
+
+  const instr = generateInstruction(active.hand, state.pile.claim)
+  if (!instr) {
+    // Truly nothing to play — skip this player silently, move to the next.
+    return startNextTurn({
+      ...state,
+      players,
+      round,
+      rotationIndex: nextRotation,
+      activePlayerId: active.id,
+    })
   }
 
   return {
@@ -137,31 +121,64 @@ function startNextRound(state: GameState): GameState {
     players,
     round,
     rotationIndex: nextRotation,
-    activePlayerId: activePlayer.id,
+    activePlayerId: active.id,
+    isDetectiveTurn,
     skepticId,
-    turnType,
-    roundsSincePurge: state.roundsSincePurge + 1,
-    phase: 'turn-announce',
-    escalationChain: [],
-    escalationIndex: 0,
-    currentInstruction: null,
+    currentInstruction: instr,
     lastResolution: null,
+    phase: 'turn-hold',
   }
 }
 
-function updateClaimTracker(state: GameState, creature: Creature): GameState {
-  const claimedCount = { ...state.claimedCount, [creature]: state.claimedCount[creature] + 1 }
-  const tippedOver = { ...state.tippedOver }
-  if (claimedCount[creature] > state.deckTotal[creature]) tippedOver[creature] = true
-  return { ...state, claimedCount, tippedOver }
+/** Appends the confirmed play to the pile and routes to what happens next. */
+function commitPlay(state: GameState): GameState {
+  const instr = state.currentInstruction!
+  const active = findPlayer(state, state.activePlayerId)
+  const played = instr.truth ? Array(instr.count).fill(instr.claim) : instr.playedSoFar
+
+  const hand = { ...active.hand }
+  for (const c of played as Creature[]) hand[c] = Math.max(0, hand[c] - 1)
+
+  const players = state.players.map((p) => (p.id === active.id ? { ...p, hand } : p))
+  const cards = [
+    ...state.pile.cards,
+    ...played.map((c: Creature) => ({ actualCard: c, playerId: active.id })),
+  ]
+  const pile = { claim: state.pile.claim ?? instr.claim, cards }
+
+  let next: GameState = { ...state, players, pile }
+
+  if (state.isDetectiveTurn) {
+    next = { ...next, phase: 'detective-gate' }
+  } else if (cards.length < CALL_FLOOR) {
+    next = { ...next, phase: 'pile-safe' }
+  } else {
+    next = { ...next, phase: 'pile-open' }
+  }
+  return next
 }
 
+function logTurn(state: GameState, entry: Omit<TurnLogEntry, 'round' | 'activePlayerId' | 'claim' | 'truth' | 'count' | 'wasDetective' | 'skepticId'>): TurnLogEntry {
+  const instr = state.currentInstruction!
+  return {
+    round: state.round,
+    activePlayerId: state.activePlayerId!,
+    wasDetective: state.isDetectiveTurn,
+    skepticId: state.skepticId,
+    claim: instr.claim,
+    truth: instr.truth,
+    count: instr.count,
+    ...entry,
+  }
+}
+
+/** Applies a resolution's fate to hands/scores and records the turn. Clears the pile. */
 function applyResolution(
   state: GameState,
   opts: {
     outcome: TurnLogEntry['outcome']
-    cardFate: 'return-to-active' | 'go-to-caller' | 'unclaimed'
-    takerId: string | null // who ends up holding the card, if anyone
+    pileFate: 'to-active' | 'to-caller'
+    takerId: string
     scoreDeltas: { playerId: string; delta: number }[]
     headline: string
     detail: string
@@ -169,62 +186,38 @@ function applyResolution(
   }
 ): GameState {
   const instr = state.currentInstruction!
-  const actualCard = instr.actualCard!
   let players = state.players.map((p) => ({ ...p, hand: { ...p.hand }, stats: { ...p.stats } }))
 
-  // Apply hand movement
-  if (opts.cardFate === 'unclaimed') {
-    const active = players.find((p) => p.id === state.activePlayerId)!
-    active.hand[actualCard] = Math.max(0, active.hand[actualCard] - 1)
-  } else if (opts.cardFate === 'go-to-caller') {
-    const active = players.find((p) => p.id === state.activePlayerId)!
-    active.hand[actualCard] = Math.max(0, active.hand[actualCard] - 1)
-    const taker = players.find((p) => p.id === opts.takerId)!
-    taker.hand[actualCard] += 1
-    taker.penaltyCount += 1
-  } else if (opts.cardFate === 'return-to-active') {
-    const active = players.find((p) => p.id === state.activePlayerId)!
-    active.penaltyCount += 1
+  const taker = players.find((p) => p.id === opts.takerId)!
+  for (const card of state.pile.cards) {
+    taker.hand[card.actualCard] += 1
   }
+  taker.penaltyCount += state.pile.cards.length
 
-  // Purge pool dump onto whoever just took a penalty card
-  let purgePool = state.purgePool
-  let purgePoolArmed = state.purgePoolArmed
-  let dumpNote = ''
-  if (opts.cardFate !== 'unclaimed' && purgePoolArmed && purgePool) {
-    const takerId = opts.cardFate === 'return-to-active' ? state.activePlayerId : opts.takerId
-    const taker = players.find((p) => p.id === takerId)!
-    taker.hand[purgePool.creature] += purgePool.count
-    taker.penaltyCount += purgePool.count
-    dumpNote = ` The Purge pool (${purgePool.count} cards) dumps onto ${taker.name}!`
-    purgePool = null
-    purgePoolArmed = false
-  }
-
-  // Apply score deltas
   for (const sd of opts.scoreDeltas) {
     const p = players.find((pl) => pl.id === sd.playerId)
     if (p) p.score += sd.delta
   }
 
-  // Apply stat updates
   const active = players.find((p) => p.id === state.activePlayerId)!
   const wasLie = !instr.truth
-  if (opts.outcome === 'caught' || opts.outcome === 'skeptic-correct-lie') {
+  if (opts.outcome === 'khalbous-correct' || opts.outcome === 'skeptic-correct-lie') {
     active.stats.liesTotal += 1
     active.stats.timesCaught += 1
-  } else if (opts.outcome === 'lie-succeeded' || opts.outcome === 'skeptic-wrong-truth') {
-    active.stats.liesTotal += 1
-    active.stats.liesSuccess += 1
+  } else if (opts.outcome === 'khalbous-wrong' || opts.outcome === 'skeptic-missed-lie') {
+    if (wasLie) {
+      active.stats.liesTotal += 1
+      active.stats.liesSuccess += 1
+    }
   }
   if (opts.accuserId) {
     const accuser = players.find((p) => p.id === opts.accuserId)
     if (accuser) {
       accuser.stats.judgeCallsTotal += 1
-      if (opts.outcome === 'caught') accuser.stats.judgeCallsCorrect += 1
+      if (opts.outcome === 'khalbous-correct') accuser.stats.judgeCallsCorrect += 1
     }
   }
-  if (state.turnType === 'detective' && state.skepticId) {
+  if (state.isDetectiveTurn && state.skepticId) {
     const skeptic = players.find((p) => p.id === state.skepticId)
     if (skeptic) {
       skeptic.stats.judgeCallsTotal += 1
@@ -234,34 +227,31 @@ function applyResolution(
     }
   }
 
-  const logEntry: TurnLogEntry = {
-    round: state.round,
-    activePlayerId: state.activePlayerId!,
-    turnType: state.turnType!,
-    skepticId: state.skepticId,
-    claim: instr.claim,
-    truth: instr.truth,
-    actualCard,
+  const logEntry = logTurn(state, {
     outcome: opts.outcome,
     accuserId: opts.accuserId,
-    cardFate: opts.cardFate,
-    isEscalationCard: state.escalationIndex > 0,
-  }
+    pileSizeAtResolution: state.pile.cards.length,
+  })
 
   return {
     ...state,
     players,
-    purgePool,
-    purgePoolArmed,
+    pile: { claim: null, cards: [] },
     phase: 'resolution',
     lastResolution: {
       headline: opts.headline,
-      detail: opts.detail + dumpNote,
+      detail: opts.detail,
       scoreDeltas: opts.scoreDeltas,
-      success: wasLie ? opts.cardFate !== 'return-to-active' && opts.cardFate !== 'go-to-caller' : null,
+      success: opts.pileFate === 'to-active' ? false : true,
     },
     turnLog: [...state.turnLog, logEntry],
   }
+}
+
+/** Pile survives untouched: log it, clear detective flags, hand off to the next turn. */
+function pileSurvives(state: GameState, outcome: TurnLogEntry['outcome'] = 'pile-survives'): GameState {
+  const logEntry = logTurn(state, { outcome, accuserId: null, pileSizeAtResolution: null })
+  return startNextTurn({ ...state, turnLog: [...state.turnLog, logEntry], isDetectiveTurn: false, skepticId: null })
 }
 
 export function gameReducer(state: GameState, action: Action): GameState {
@@ -286,109 +276,46 @@ export function gameReducer(state: GameState, action: Action): GameState {
         soundEnabled: state.soundEnabled,
         notificationsEnabled: state.notificationsEnabled,
         phase: 'dealing',
-        dealingIndex: 0,
-        dealingRevealed: false,
       }
     }
-
-    case 'DEAL_REVEAL':
-      return { ...state, dealingRevealed: true }
 
     case 'DEAL_NEXT': {
       const nextIndex = state.dealingIndex + 1
       if (nextIndex >= state.players.length) {
-        return startNextRound({ ...state, dealingIndex: nextIndex, dealingRevealed: false })
+        return startNextTurn({ ...state, dealingIndex: nextIndex, rotationIndex: 0 })
       }
-      return { ...state, dealingIndex: nextIndex, dealingRevealed: false }
+      return { ...state, dealingIndex: nextIndex }
     }
 
-    case 'ACK_TURN_ANNOUNCE':
-      return { ...state, phase: 'instruction-gate' }
-
-    case 'GATE_OPEN_INSTRUCTION': {
-      const active = findPlayer(state, state.activePlayerId)
-      const instr = generateInstruction(active.hand, { claimed: state.claimedCount, deckTotal: state.deckTotal })
-      if (!instr) {
-        // Empty hand — nothing to instruct. Skip turn gracefully.
-        const skipped = {
-          ...state,
-          phase: 'resolution' as const,
-          lastResolution: {
-            headline: `${active.name} has no cards left`,
-            detail: 'Nothing to play — this turn is skipped.',
-            scoreDeltas: [],
-            success: null,
-          },
-        }
-        return skipped
-      }
-      return { ...state, currentInstruction: instr, phase: 'instruction' }
-    }
-
-    case 'ACK_INSTRUCTION': {
+    case 'TURN_RELEASE': {
       const instr = state.currentInstruction!
-      if (instr.truth) return { ...state, phase: 'awaiting-play' }
-      return { ...state, phase: 'lie-card-select' }
+      if (instr.truth) return commitPlay(state)
+      return { ...state, phase: 'turn-select' }
     }
 
     case 'SELECT_LIE_CARD': {
       const instr = state.currentInstruction!
-      return { ...state, currentInstruction: { ...instr, actualCard: action.card }, phase: 'awaiting-play' }
+      const playedSoFar = [...instr.playedSoFar, action.card]
+      const updated = { ...instr, playedSoFar }
+      const withInstr = { ...state, currentInstruction: updated }
+      if (playedSoFar.length >= instr.count) return commitPlay(withInstr)
+      return withInstr
     }
 
-    case 'CONFIRM_PLAYED': {
-      const instr = state.currentInstruction!
-      let next = updateClaimTracker(state, instr.claim)
-      next = { ...next, phase: next.turnType === 'open' ? 'open-challenge' : 'detective-gate' }
-      return next
-    }
-
-    case 'OPEN_CALL_CHEAT': {
-      const instr = state.currentInstruction!
-      const wasLie = !instr.truth
-      const res = resolveOpen(wasLie, true)
-      const takerId = res.cardFate === 'return-to-active' ? state.activePlayerId : action.accuserId
-      return applyResolution(state, {
-        outcome: res.outcome,
-        cardFate: res.cardFate,
-        takerId,
-        scoreDeltas: [
-          { playerId: action.accuserId, delta: res.accuserDelta },
-          { playerId: state.activePlayerId!, delta: res.activeDelta },
-        ],
-        headline: res.headline,
-        detail: res.detail,
-        accuserId: action.accuserId,
-      })
-    }
-
-    case 'OPEN_NO_CALL': {
-      const instr = state.currentInstruction!
-      const wasLie = !instr.truth
-      const res = resolveOpen(wasLie, false)
-      return applyResolution(state, {
-        outcome: res.outcome,
-        cardFate: res.cardFate,
-        takerId: null,
-        scoreDeltas: [{ playerId: state.activePlayerId!, delta: res.activeDelta }],
-        headline: res.headline,
-        detail: res.detail,
-        accuserId: null,
-      })
-    }
-
-    case 'DETECTIVE_GATE_OPEN':
+    case 'DETECTIVE_GATE_RELEASE':
       return { ...state, phase: 'detective-prompt' }
 
     case 'DETECTIVE_ANSWER': {
       const instr = state.currentInstruction!
       const wasLie = !instr.truth
       const res = resolveDetective(wasLie, action.saidLie)
-      const takerId =
-        res.cardFate === 'return-to-active' ? state.activePlayerId : res.cardFate === 'go-to-caller' ? state.skepticId : null
+      if (res.pileFate === 'survives') {
+        return pileSurvives(state, 'skeptic-correct-truth')
+      }
+      const takerId = res.pileFate === 'to-active' ? state.activePlayerId! : state.skepticId!
       return applyResolution(state, {
         outcome: res.outcome,
-        cardFate: res.cardFate,
+        pileFate: res.pileFate as 'to-active' | 'to-caller',
         takerId,
         scoreDeltas: [
           { playerId: state.skepticId!, delta: res.skepticDelta },
@@ -400,42 +327,30 @@ export function gameReducer(state: GameState, action: Action): GameState {
       })
     }
 
-    case 'CONTINUE_AFTER_RESOLUTION': {
-      const lastLog = state.turnLog[state.turnLog.length - 1]
-      const canEscalate =
-        state.turnType === 'open' &&
-        lastLog &&
-        lastLog.round === state.round &&
-        (lastLog.outcome === 'lie-succeeded' || lastLog.outcome === 'truth-passed') &&
-        shouldEscalate(state.escalationChain.length)
-
-      if (canEscalate) {
-        const active = findPlayer(state, state.activePlayerId)
-        const nextCard = generateInstruction(active.hand, {
-          claimed: state.claimedCount,
-          deckTotal: state.deckTotal,
-          forcedClaim: state.currentInstruction!.claim,
-        })
-        if (nextCard) {
-          const prev = state.currentInstruction!
-          return {
-            ...state,
-            currentInstruction: nextCard,
-            escalationChain: [
-              ...state.escalationChain,
-              { claim: prev.claim, truth: prev.truth, actualCard: prev.actualCard!, resolved: true },
-            ],
-            escalationIndex: state.escalationIndex + 1,
-            phase: 'instruction-gate',
-            lastResolution: null,
-          }
-        }
-      }
-      return startNextRound(state)
+    case 'PICK_CALLER': {
+      const instr = state.currentInstruction!
+      const wasLie = !instr.truth
+      const res = resolveOpenCall(wasLie)
+      const takerId = res.pileFate === 'to-active' ? state.activePlayerId! : action.accuserId
+      return applyResolution(state, {
+        outcome: res.outcome,
+        pileFate: res.pileFate,
+        takerId,
+        scoreDeltas: [
+          { playerId: action.accuserId, delta: res.callerDelta },
+          { playerId: state.activePlayerId!, delta: res.activeDelta },
+        ],
+        headline: res.headline,
+        detail: res.detail,
+        accuserId: action.accuserId,
+      })
     }
 
-    case 'ACK_PURGE':
-      return startNextRound(state)
+    case 'TIMEOUT_NO_CALL':
+      return pileSurvives(state)
+
+    case 'CONTINUE_AFTER_RESOLUTION':
+      return startNextTurn(state)
 
     case 'TOGGLE_SOUND':
       return { ...state, soundEnabled: !state.soundEnabled }
@@ -445,6 +360,9 @@ export function gameReducer(state: GameState, action: Action): GameState {
 
     case 'NEW_GAME':
       return { ...initialState(), soundEnabled: state.soundEnabled, notificationsEnabled: state.notificationsEnabled }
+
+    case 'RESTORE_STATE':
+      return action.state
 
     default:
       return state

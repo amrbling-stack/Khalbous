@@ -1,103 +1,91 @@
-export type CardFate = 'return-to-active' | 'go-to-caller' | 'unclaimed'
+export type PileFate = 'to-active' | 'to-caller' | 'survives'
 
-export interface OpenResolution {
-  outcome: 'caught' | 'wrongly-accused' | 'lie-succeeded' | 'truth-passed'
-  cardFate: CardFate
-  accuserDelta: number
+export interface CallResolution {
+  outcome: 'khalbous-correct' | 'khalbous-wrong'
+  pileFate: 'to-active' | 'to-caller'
+  callerDelta: number
   activeDelta: number
   headline: string
   detail: string
 }
 
-/** Section 9: Open Turn outcome table. */
-export function resolveOpen(wasLie: boolean, called: boolean): OpenResolution {
-  if (called && wasLie) {
+/** An open Khalbous call once the pile is at or above the call floor. */
+export function resolveOpenCall(wasLie: boolean): CallResolution {
+  if (wasLie) {
     return {
-      outcome: 'caught',
-      cardFate: 'return-to-active',
-      accuserDelta: 1,
+      outcome: 'khalbous-correct',
+      pileFate: 'to-active',
+      callerDelta: 1,
       activeDelta: 0,
       headline: 'Khalbous!',
-      detail: 'It was a lie — the accuser scores, the card goes back to the liar\u2019s hand.',
-    }
-  }
-  if (called && !wasLie) {
-    return {
-      outcome: 'wrongly-accused',
-      cardFate: 'go-to-caller',
-      accuserDelta: -1,
-      activeDelta: 1,
-      headline: 'Bad call',
-      detail: 'It was the truth — the accuser takes the card and loses a point.',
-    }
-  }
-  if (!called && wasLie) {
-    return {
-      outcome: 'lie-succeeded',
-      cardFate: 'unclaimed',
-      accuserDelta: 0,
-      activeDelta: 1,
-      headline: 'Got away with it',
-      detail: 'Nobody called it. The card is set aside — a clean escape.',
+      detail: 'It was a lie — the caller scores, the whole pile lands back on the liar.',
     }
   }
   return {
-    outcome: 'truth-passed',
-    cardFate: 'unclaimed',
-    accuserDelta: 0,
-    activeDelta: 0,
-    headline: 'Truth, untouched',
-    detail: 'Nobody called it. Nothing gained, nothing lost.',
+    outcome: 'khalbous-wrong',
+    pileFate: 'to-caller',
+    callerDelta: -1,
+    activeDelta: 1,
+    headline: 'Bad call',
+    detail: 'It was the truth — the caller takes the whole pile and drops a point.',
   }
 }
 
 export interface DetectiveResolution {
-  outcome: 'skeptic-correct-lie' | 'skeptic-wrong-lie' | 'skeptic-correct-truth' | 'skeptic-wrong-truth'
-  cardFate: CardFate
+  outcome:
+    | 'skeptic-correct-lie'
+    | 'skeptic-wrong-lie'
+    | 'skeptic-missed-lie'
+    | 'skeptic-correct-truth'
+  pileFate: PileFate
   skepticDelta: number
   activeDelta: number
   headline: string
   detail: string
 }
 
-/** Section 9: Detective Round outcome table. */
+/**
+ * Detective bypass: the named Skeptic alone may judge this specific play,
+ * even while the pile is still below the call floor. A correct truth read
+ * doesn't resolve anything — the pile just keeps growing.
+ */
 export function resolveDetective(wasLie: boolean, skepticSaidLie: boolean): DetectiveResolution {
   if (skepticSaidLie && wasLie) {
     return {
       outcome: 'skeptic-correct-lie',
-      cardFate: 'return-to-active',
+      pileFate: 'to-active',
       skepticDelta: 2,
       activeDelta: 0,
       headline: 'Khalbous!',
-      detail: 'The Skeptic correctly called the lie. Card returns to the liar.',
+      detail: 'The Skeptic read the lie. The whole pile lands back on the liar.',
     }
   }
   if (skepticSaidLie && !wasLie) {
     return {
       outcome: 'skeptic-wrong-lie',
-      cardFate: 'go-to-caller',
+      pileFate: 'to-caller',
       skepticDelta: -2,
       activeDelta: 1,
       headline: 'Bad read',
-      detail: 'It was the truth. The Skeptic takes the card and drops two points.',
+      detail: 'It was the truth. The Skeptic takes the whole pile and drops two points.',
     }
   }
   if (!skepticSaidLie && wasLie) {
     return {
-      outcome: 'skeptic-wrong-truth',
-      cardFate: 'go-to-caller',
+      outcome: 'skeptic-missed-lie',
+      pileFate: 'to-caller',
       skepticDelta: 0,
       activeDelta: 1,
       headline: 'Fooled',
-      detail: 'It was a lie the Skeptic missed. They take the card as a penalty.',
+      detail: 'It was a lie the Skeptic missed. They take the whole pile as the price.',
     }
   }
   return {
     outcome: 'skeptic-correct-truth',
-    cardFate: 'unclaimed',
+    pileFate: 'survives',
     skepticDelta: 0,
     activeDelta: 0,
     headline: 'Read it right',
-    detail: 'It was the truth, and the Skeptic knew it. Card is set aside.',
+    detail: 'True, and the Skeptic knew it. The pile keeps building.',
   }
 }

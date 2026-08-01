@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { GameState } from '../engine/types'
-import { ClaimTracker } from './ClaimTracker'
+import { CALL_FLOOR, CREATURE_INFO, GameState } from '../engine/types'
+import { CreatureMark } from './CreatureIcon'
 
 export function GameHeader({
   state,
@@ -13,6 +13,8 @@ export function GameHeader({
 }) {
   const [showScores, setShowScores] = useState(false)
   const sorted = [...state.players].sort((a, b) => b.score - a.score)
+  const pileCount = state.pile.cards.length
+  const claim = state.pile.claim
 
   return (
     <div className="sticky top-0 z-30 bg-night border-b-[3px] border-ink">
@@ -42,7 +44,25 @@ export function GameHeader({
           </div>
         </div>
 
-        <ClaimTracker claimed={state.claimedCount} total={state.deckTotal} tipped={state.tippedOver} compact />
+        <div className="flex items-center justify-between bg-paper border-2 border-ink px-2.5 py-1">
+          {claim ? (
+            <div className="flex items-center gap-2">
+              <CreatureMark creature={claim} px={18} className="text-ink" />
+              <span className="font-label text-[10px] text-ink uppercase tracking-wide">
+                {CREATURE_INFO[claim].label} pile
+              </span>
+            </div>
+          ) : (
+            <span className="font-label text-[10px] text-ink-faint uppercase tracking-wide">Table clear</span>
+          )}
+          <span
+            className={`font-display text-xs tabular-nums ${
+              pileCount >= CALL_FLOOR ? 'text-blood' : 'text-ink-faint'
+            }`}
+          >
+            {pileCount}/{CALL_FLOOR}
+          </span>
+        </div>
 
         {showScores && (
           <div className="bg-paper border-2 border-ink p-2.5 animate-rise-in">

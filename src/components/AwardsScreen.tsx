@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { GameState } from '../engine/types'
-import { computeAwards, loadLeaderboard } from '../engine/awards'
+import { computeAwards, finalScore, loadLeaderboard } from '../engine/awards'
+import { handSize } from '../engine/deck'
 import { Mascot } from './Mascot'
 
 export function AwardsScreen({ state, onNewGame }: { state: GameState; onNewGame: () => void }) {
@@ -9,8 +10,11 @@ export function AwardsScreen({ state, onNewGame }: { state: GameState; onNewGame
     () => Object.values(loadLeaderboard()).sort((a, b) => b.totalScore - a.totalScore),
     [state.players]
   )
-  const finalScores = [...state.players].sort((a, b) => b.score - a.score)
+  const finalScores = [...state.players].sort((a, b) => finalScore(b) - finalScore(a))
   const winner = finalScores[0]
+  const emptiedPlayer = state.endReason === 'empty-hand'
+    ? state.players.find((p) => handSize(p.hand) === 0)
+    : null
 
   return (
     <div className="min-h-screen px-4 py-10 poster-grain">
@@ -18,13 +22,19 @@ export function AwardsScreen({ state, onNewGame }: { state: GameState; onNewGame
         <div className="text-center mb-6">
           <Mascot px={92} className="mx-auto mb-2" />
           <h1 className="font-display text-4xl text-ink uppercase tracking-tighter">Game over</h1>
+          <p className="font-label text-[11px] text-ink-faint uppercase tracking-widest mt-1">
+            {emptiedPlayer ? `${emptiedPlayer.name} emptied their hand` : 'Round cap reached'}
+          </p>
           <div className="inline-block bg-blood text-paper px-4 py-2 mt-2 rotate-[-2deg] shadow-panel-sm">
             <span className="font-display text-lg uppercase">{winner.name} wins</span>
-            <span className="font-body text-sm block leading-tight">{winner.score} points</span>
+            <span className="font-body text-sm block leading-tight">{finalScore(winner)} net</span>
           </div>
         </div>
 
         <Panel title="Final scores">
+          <p className="font-label text-[10px] text-ink-faint uppercase tracking-widest mb-2">
+            points earned, minus cards still in hand
+          </p>
           {finalScores.map((p, i) => (
             <div
               key={p.id}
@@ -34,7 +44,12 @@ export function AwardsScreen({ state, onNewGame }: { state: GameState; onNewGame
                 <span className="font-display text-[11px] text-ink-faint w-4">{i + 1}</span>
                 {p.name}
               </span>
-              <span className="font-display text-ink tabular-nums">{p.score}</span>
+              <span className="font-display text-ink tabular-nums">
+                {finalScore(p)}
+                <span className="font-label text-[9px] text-ink-faint ml-1">
+                  ({p.score} − {handSize(p.hand)})
+                </span>
+              </span>
             </div>
           ))}
         </Panel>

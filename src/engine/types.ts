@@ -21,7 +21,7 @@ export interface PlayerStats {
   liesTotal: number
   liesSuccess: number
   timesCaught: number
-  judgeCallsTotal: number // as accuser (Open) or skeptic (Detective)
+  judgeCallsTotal: number
   judgeCallsCorrect: number
   currentLieStreak: number
   longestLieStreak: number
@@ -33,90 +33,103 @@ export interface Player {
   name: string
   hand: Hand
   score: number
-  penaltyCount: number // total extra cards taken as penalties (messiness indicator)
+  penaltyCount: number
   stats: PlayerStats
 }
 
-export type TurnType = 'open' | 'detective'
+// Section 2 (v2): calling Khalbous is locked until the pile reaches this many
+// cards. Below it, nothing can be called at all — the app just plays on.
+export const CALL_FLOOR = 3
+
+// Section 13 (v2): fraction of turns that get a Detective bypass — a single
+// named Skeptic who may judge the play even while the pile is still locked.
+export const DETECTIVE_FREQUENCY = 0.1
+
+// Section 3 (v2): how many cards a truthful or lying play may cover at once.
+export const MAX_PLAY_COUNT = 2
 
 export type Phase =
   | 'setup'
   | 'dealing'
-  | 'turn-announce'
-  | 'instruction-gate'
-  | 'instruction'
-  | 'lie-card-select'
-  | 'awaiting-play'
-  | 'open-challenge'
-  | 'detective-gate'
-  | 'detective-prompt'
-  | 'resolution'
-  | 'purge-announce'
+  | 'turn-hold' // hold-to-reveal gate for the active player's instruction
+  | 'turn-select' // choosing which real card(s) to play as a lie
+  | 'turn-confirm' // truthful play, or lie fully selected — ready to lay down
+  | 'pile-safe' // brief, auto-advancing beat: pile below the call floor
+  | 'pile-open' // pile at/above the call floor — anyone may call, timed
+  | 'pick-caller' // identifying who at the table is calling Khalbous
+  | 'detective-gate' // hold-to-reveal gate for the assigned Skeptic
+  | 'detective-prompt' // Skeptic judges lie or truth
+  | 'resolution' // shown only when a call actually resolved the pile
   | 'awards'
 
 export interface Instruction {
   claim: Creature
   truth: boolean
-  actualCard: Creature | null // chosen once player confirms which real card they play
+  count: number
+  playedSoFar: Creature[] // filled to `count` length before the play confirms
 }
 
-export interface EscalationCard {
-  claim: Creature
-  truth: boolean
+export interface PileCard {
   actualCard: Creature
-  resolved: boolean
+  playerId: string
 }
+
+export interface Pile {
+  claim: Creature | null // null only when the pile is empty
+  cards: PileCard[]
+}
+
+export type EndReason = 'empty-hand' | 'round-cap' | null
 
 export interface TurnLogEntry {
   round: number
   activePlayerId: string
-  turnType: TurnType
+  wasDetective: boolean
   skepticId: string | null
   claim: Creature
   truth: boolean
-  actualCard: Creature
-  outcome: 'caught' | 'wrongly-accused' | 'lie-succeeded' | 'truth-passed' | 'skeptic-correct-lie' | 'skeptic-wrong-lie' | 'skeptic-correct-truth' | 'skeptic-wrong-truth'
+  count: number
+  outcome:
+    | 'khalbous-correct'
+    | 'khalbous-wrong'
+    | 'skeptic-correct-lie'
+    | 'skeptic-wrong-lie'
+    | 'skeptic-missed-lie'
+    | 'skeptic-correct-truth'
+    | 'pile-survives'
   accuserId: string | null
-  cardFate: 'return-to-active' | 'go-to-caller' | 'unclaimed'
-  isEscalationCard: boolean
+  pileSizeAtResolution: number | null
 }
 
-export interface PurgePool {
-  creature: Creature
-  count: number
-  contributions: Record<string, number>
+export interface ResolutionInfo {
+  headline: string
+  detail: string
+  scoreDeltas: { playerId: string; delta: number }[]
+  success: boolean | null // true = active player's lie held up / was trusted; false = caught or wrongly accused
 }
 
 export interface GameState {
   phase: Phase
   players: Player[]
   playerCount: number
-  copiesPerCreature: number
   deckTotal: Record<Creature, number>
-  claimedCount: Record<Creature, number>
-  tippedOver: Record<Creature, boolean>
-  rotationIndex: number
-  activePlayerId: string | null
-  skepticId: string | null
-  turnType: TurnType | null
   round: number
   targetRounds: number
-  roundsSincePurge: number
-  nextPurgeThreshold: number
-  purgePool: PurgePool | null
-  purgePoolArmed: boolean // true once a pool exists and is waiting to be dumped
-  currentInstruction: Instruction | null
-  escalationChain: EscalationCard[]
-  escalationIndex: number // which card in chain is currently live
+  endReason: EndReason
+
   dealingIndex: number
-  dealingRevealed: boolean
-  lastResolution: {
-    headline: string
-    detail: string
-    scoreDeltas: { playerId: string; delta: number }[]
-    success: boolean | null
-  } | null
+  pile: Pile
+  rotationIndex: number
+  activePlayerId: string | null
+
+  isDetectiveTurn: boolean
+  skepticId: string | null
+
+  currentInstruction: Instruction | null
+
+  lastResolution: ResolutionInfo | null
   turnLog: TurnLogEntry[]
+
   soundEnabled: boolean
   notificationsEnabled: boolean
 }

@@ -10,19 +10,14 @@ export function ResolutionScreen({ state, onContinue }: { state: GameState; onCo
   return (
     <div className="min-h-[70vh] flex items-center justify-center px-4">
       <div className="w-full max-w-md text-center animate-rise-in">
-        {/* Verdict stamp — burst for a hit, hard slab otherwise */}
         <div className="flex justify-center mb-5">
           {isBad ? (
             <div className="burst-round w-28 h-28 bg-blood halftone flex items-center justify-center animate-stamp-in">
               <span className="font-arabic font-black text-2xl text-paper leading-none">خلبوص</span>
             </div>
-          ) : isGood ? (
-            <div className="w-28 h-28 bg-night flex items-center justify-center animate-stamp-in rotate-[-8deg]">
-              <span className="font-display text-xl text-paper uppercase leading-none">Clean</span>
-            </div>
           ) : (
             <div className="w-28 h-28 border-[4px] border-ink flex items-center justify-center rotate-[-4deg]">
-              <span className="font-display text-xs text-ink uppercase tracking-widest">Noted</span>
+              <span className="font-display text-xs text-ink uppercase tracking-widest">Bad call</span>
             </div>
           )}
         </div>
