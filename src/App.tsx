@@ -1,6 +1,7 @@
-import { useEffect, useReducer, useRef } from 'react'
-import { gameReducer, initialState } from './engine/reducer'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { gameReducer, initialState, Action } from './engine/reducer'
 import { GameState } from './engine/types'
+import { generateInstruction } from './engine/instructions'
 import { sound, setSoundEnabled } from './audio/sound'
 import { useNotify } from './hooks/useNotify'
 import { SetupScreen } from './components/SetupScreen'
@@ -37,6 +38,57 @@ export default function App() {
   const { toasts, notify, dismiss, ensurePermission } = useNotify(state.notificationsEnabled)
   const lastPhase = useRef<string | null>(null)
   const lastRound = useRef<number>(0)
+
+  // Undo support: a stack of prior states, one snapshot pushed before each
+  // tracked action. A ref mirrors `state` so the wrapper always captures the
+  // latest value even inside handlers created on an earlier render.
+  const [history, setHistory] = useState<GameState[]>([])
+  const stateRef = useRef(state)
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
+  const [confirmingQuit, setConfirmingQuit] = useState(false)
+
+  function dispatchTracked(action: Action) {
+    setHistory((h) => [...h, stateRef.current])
+    dispatch(action)
+  }
+
+  // If undo lands back on a turn that hadn't been committed yet, the
+  // instruction it was showing is "burned" -- the active player (and anyone
+  // glancing at the phone) already saw it, so replaying the exact same claim
+  // would be pointless. Re-roll a fresh one instead; nothing physical has
+  // happened yet at this point, so it's always safe to do.
+  function reburnIfNeeded(s: GameState): GameState {
+    const preCommit = s.phase === 'turn-hold' || s.phase === 'turn-select'
+    if (!preCommit || !s.currentInstruction || !s.activePlayerId) return s
+    const active = s.players.find((p) => p.id === s.activePlayerId)
+    if (!active) return s
+    const fresh = generateInstruction(active.hand, s.pile.claim)
+    if (!fresh) return s
+    return { ...s, currentInstruction: fresh, phase: 'turn-hold' }
+  }
+
+  function handleUndo() {
+    setHistory((h) => {
+      if (h.length === 0) return h
+      const prev = reburnIfNeeded(h[h.length - 1])
+      dispatch({ type: 'RESTORE_STATE', state: prev })
+      const reburned = prev.currentInstruction !== h[h.length - 1].currentInstruction
+      notify('Undone', reburned ? 'Reverted, with a fresh instruction.' : 'Reverted to the previous step.', 'info')
+      return h.slice(0, -1)
+    })
+  }
+
+  function resetToSetup() {
+    setHistory([])
+    dispatch({ type: 'NEW_GAME' })
+  }
+
+  function handleQuitConfirmed() {
+    setConfirmingQuit(false)
+    resetToSetup()
+  }
 
   useEffect(() => {
     setSoundEnabled(state.soundEnabled)
@@ -98,7 +150,7 @@ export default function App() {
       {state.phase === 'setup' && <SetupScreen onStart={handleStart} />}
 
       {state.phase === 'dealing' && (
-        <DealScreen state={state} onNext={() => dispatch({ type: 'DEAL_NEXT' })} />
+        <DealScreen state={state} onNext={() => dispatchTracked({ type: 'DEAL_NEXT' })} />
       )}
 
       {state.phase !== 'setup' && state.phase !== 'dealing' && state.phase !== 'awards' && (
@@ -107,40 +159,68 @@ export default function App() {
             state={state}
             soundEnabled={state.soundEnabled}
             onToggleSound={() => dispatch({ type: 'TOGGLE_SOUND' })}
+            onUndo={handleUndo}
+            canUndo={history.length > 0}
+            onQuit={() => setConfirmingQuit(true)}
           />
 
           {(state.phase === 'turn-hold' || state.phase === 'turn-select') && (
             <TurnScreen
               state={state}
-              onRelease={() => dispatch({ type: 'TURN_RELEASE' })}
-              onSelectLieCard={(card) => dispatch({ type: 'SELECT_LIE_CARD', card })}
+              onRelease={() => dispatchTracked({ type: 'TURN_RELEASE' })}
+              onSelectLieCard={(card) => dispatchTracked({ type: 'SELECT_LIE_CARD', card })}
             />
           )}
 
           {(state.phase === 'pile-safe' || state.phase === 'pile-open') && (
             <PileScreen
               state={state}
-              onTimeout={() => dispatch({ type: 'TIMEOUT_NO_CALL' })}
-              onPickCaller={(accuserId) => dispatch({ type: 'PICK_CALLER', accuserId })}
+              onTimeout={() => dispatchTracked({ type: 'TIMEOUT_NO_CALL' })}
+              onPickCaller={(accuserId) => dispatchTracked({ type: 'PICK_CALLER', accuserId })}
             />
           )}
 
           {(state.phase === 'detective-gate' || state.phase === 'detective-prompt') && (
             <DetectiveScreen
               state={state}
-              onGateRelease={() => dispatch({ type: 'DETECTIVE_GATE_RELEASE' })}
-              onAnswer={(saidLie) => dispatch({ type: 'DETECTIVE_ANSWER', saidLie })}
+              onGateRelease={() => dispatchTracked({ type: 'DETECTIVE_GATE_RELEASE' })}
+              onAnswer={(saidLie) => dispatchTracked({ type: 'DETECTIVE_ANSWER', saidLie })}
             />
           )}
 
           {state.phase === 'resolution' && (
-            <ResolutionScreen state={state} onContinue={() => dispatch({ type: 'CONTINUE_AFTER_RESOLUTION' })} />
+            <ResolutionScreen state={state} onContinue={() => dispatchTracked({ type: 'CONTINUE_AFTER_RESOLUTION' })} />
           )}
         </>
       )}
 
+      {confirmingQuit && (
+        <div className="fixed inset-0 z-50 bg-ink/70 flex items-center justify-center px-4">
+          <div className="w-full max-w-sm bg-paper border-[3px] border-ink shadow-panel p-5 text-center">
+            <h2 className="font-display text-ink text-xl uppercase tracking-tight mb-1">Abandon this game?</h2>
+            <p className="text-ink-soft text-sm font-body mb-5">
+              Scores and progress will be lost. This can't be undone.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={() => setConfirmingQuit(false)}
+                className="focus-ring border-[3px] border-ink py-3 font-display uppercase text-sm text-ink hover:bg-paper-dim transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleQuitConfirmed}
+                className="focus-ring border-[3px] border-ink bg-blood text-paper py-3 font-display uppercase text-sm hover:bg-blood-bright transition-colors"
+              >
+                Abandon
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.phase === 'awards' && (
-        <AwardsScreen state={state} onNewGame={() => dispatch({ type: 'NEW_GAME' })} />
+        <AwardsScreen state={state} onNewGame={resetToSetup} />
       )}
     </div>
   )

@@ -7,10 +7,16 @@ export function GameHeader({
   state,
   soundEnabled,
   onToggleSound,
+  onUndo,
+  canUndo,
+  onQuit,
 }: {
   state: GameState
   soundEnabled: boolean
   onToggleSound: () => void
+  onUndo: () => void
+  canUndo: boolean
+  onQuit: () => void
 }) {
   const [showScores, setShowScores] = useState(false)
   const [showClaims, setShowClaims] = useState(false)
@@ -60,11 +66,28 @@ export function GameHeader({
               Scores
             </button>
             <button
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo last action"
+              title="Undo last action"
+              className="focus-ring border-2 border-paper/40 px-1.5 py-0.5 text-[11px] hover:bg-blood hover:border-blood transition-colors disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:border-paper/40 disabled:cursor-not-allowed"
+            >
+              ↺
+            </button>
+            <button
               onClick={onToggleSound}
               aria-label={soundEnabled ? 'Turn sound off' : 'Turn sound on'}
               className="focus-ring border-2 border-paper/40 px-2 py-0.5 text-[11px] hover:bg-blood hover:border-blood transition-colors"
             >
               {soundEnabled ? '🔊' : '🔇'}
+            </button>
+            <button
+              onClick={onQuit}
+              aria-label="Quit game"
+              title="Quit game"
+              className="focus-ring border-2 border-paper/40 px-1.5 py-0.5 text-[11px] text-paper hover:bg-blood hover:border-blood transition-colors"
+            >
+              ✕
             </button>
           </div>
         </div>
