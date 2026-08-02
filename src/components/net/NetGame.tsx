@@ -338,6 +338,12 @@ export function NetGame({
       )}
 
       {showHand && myPlayer && <MyHandOverlay player={myPlayer} onClose={() => setShowHand(false)} />}
+
+      {/* Temporary debug readout — remove once the canCall bug is confirmed fixed. */}
+      <div className="fixed bottom-0 left-0 right-0 z-50 bg-night/90 text-paper text-[10px] font-mono px-2 py-1 leading-tight">
+        me={myPlayer?.name ?? 'no match'} myId={myGamePlayerId ?? 'null'} active={active?.name ?? 'none'}{' '}
+        activeId={gameState.activePlayerId ?? 'null'} isActivePlayer={String(isActivePlayer)} phase={gameState.phase}
+      </div>
     </div>
   )
 }
