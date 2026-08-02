@@ -21,6 +21,7 @@ export function TurnScreen({
       <div className="min-h-[70vh] flex items-center justify-center px-4">
         <div className="w-full max-w-md">
           <TapReveal
+            key={`${active.id}-${state.turnLog.length}`}
             label={`I'm ${active.name} — tap to see my orders`}
             confirmLabel={instr.truth ? 'Ready to play' : 'Ready to choose my cards'}
             onConfirm={onRelease}

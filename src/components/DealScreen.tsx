@@ -22,6 +22,7 @@ export function DealScreen({ state, onNext }: { state: GameState; onNext: () => 
         <CardBack px={80} className="mx-auto mb-6 rotate-[-4deg]" />
 
         <TapReveal
+          key={player.id}
           label={`I'm ${player.name} — tap to see my hand`}
           confirmLabel="Pass to next player"
           onConfirm={onNext}

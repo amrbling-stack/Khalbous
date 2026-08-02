@@ -25,6 +25,7 @@ export function DetectiveScreen({
             Everyone else, look away
           </p>
           <TapReveal
+            key={`${skeptic.id}-${state.turnLog.length}`}
             label={`I'm ${skeptic.name} — tap to see the question`}
             confirmLabel="Ready to decide"
             onConfirm={onGateRelease}

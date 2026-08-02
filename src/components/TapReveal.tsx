@@ -64,7 +64,13 @@ export function TapReveal({
 
       {shown && (
         <button
-          onClick={onConfirm}
+          onClick={() => {
+            // Hide first, synchronously, before whatever onConfirm triggers
+            // (usually advancing to the next player/turn) re-renders this
+            // same component instance with someone else's data.
+            setShown(false)
+            onConfirm()
+          }}
           className="focus-ring w-full mt-3 bg-ink text-paper font-display uppercase text-sm py-4 border-[3px] border-ink shadow-panel-sm hover:bg-night active:translate-x-[3px] active:translate-y-[3px] active:shadow-none transition-all"
         >
           {confirmLabel}
