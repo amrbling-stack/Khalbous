@@ -8,10 +8,12 @@ export function PileScreen({
   state,
   onTimeout,
   onPickCaller,
+  canCall = true,
 }: {
   state: GameState
   onTimeout: () => void
   onPickCaller: (accuserId: string) => void
+  canCall?: boolean
 }) {
   const [pickingAccuser, setPickingAccuser] = useState(false)
   const [msLeft, setMsLeft] = useState(CALL_WINDOW_MS)
@@ -114,19 +116,32 @@ export function PileScreen({
           <div className="h-full bg-blood transition-all duration-100 linear" style={{ width: `${pct}%` }} />
         </div>
 
-        <button
-          onClick={() => setPickingAccuser(true)}
-          className="focus-ring w-full relative group active:scale-[0.97] transition-transform"
-          aria-label="Call Khalbous on this play"
-        >
-          <span className="burst-wide absolute inset-0 bg-ink translate-x-[5px] translate-y-[5px]" aria-hidden />
-          <span className="burst-wide relative flex flex-col items-center justify-center bg-blood group-hover:bg-blood-bright transition-colors halftone py-9">
-            <span className="font-arabic font-black text-4xl text-paper leading-none">خلبوص!</span>
-            <span className="font-display text-xl text-paper tracking-widest mt-1">KHALBOUS!</span>
-          </span>
-        </button>
-
-        <p className="text-ink-faint text-[11px] font-body mt-3">Anyone at the table can call it — for a few more seconds.</p>
+        {canCall ? (
+          <>
+            <button
+              onClick={() => setPickingAccuser(true)}
+              className="focus-ring w-full relative group active:scale-[0.97] transition-transform"
+              aria-label="Call Khalbous on this play"
+            >
+              <span className="burst-wide absolute inset-0 bg-ink translate-x-[5px] translate-y-[5px]" aria-hidden />
+              <span className="burst-wide relative flex flex-col items-center justify-center bg-blood group-hover:bg-blood-bright transition-colors halftone py-9">
+                <span className="font-arabic font-black text-4xl text-paper leading-none">خلبوص!</span>
+                <span className="font-display text-xl text-paper tracking-widest mt-1">KHALBOUS!</span>
+              </span>
+            </button>
+            <p className="text-ink-faint text-[11px] font-body mt-3">Anyone at the table can call it — for a few more seconds.</p>
+          </>
+        ) : (
+          <>
+            <div className="relative w-full">
+              <span className="burst-wide absolute inset-0 bg-ink/20 translate-x-[5px] translate-y-[5px]" aria-hidden />
+              <span className="burst-wide relative flex flex-col items-center justify-center bg-ink-faint/30 halftone py-9">
+                <span className="font-display text-sm text-ink-soft uppercase tracking-widest">Waiting…</span>
+              </span>
+            </div>
+            <p className="text-ink-faint text-[11px] font-body mt-3">Only the other players can call it on your play.</p>
+          </>
+        )}
       </div>
     </div>
   )

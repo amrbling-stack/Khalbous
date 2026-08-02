@@ -291,6 +291,7 @@ export function NetGame({
       {(gameState.phase === 'pile-safe' || gameState.phase === 'pile-open') && (
         <PileScreen
           state={gameState}
+          canCall={!isActivePlayer}
           onTimeout={() => {
             // Only the active player's device owns the timeout — otherwise
             // every device in the room would fire it at once.
