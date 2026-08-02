@@ -1,7 +1,9 @@
-import { useEffect } from 'react'
-import { CREATURE_INFO, Creature, GameState } from '../../engine/types'
+import { useEffect, useState } from 'react'
+import { CREATURES, CREATURE_INFO, Creature, GameState, Player } from '../../engine/types'
+import { handSize } from '../../engine/deck'
 import { Action } from '../../engine/reducer'
 import { CreatureMark } from '../CreatureIcon'
+import { CardBack } from '../Mascot'
 import { GameHeader } from '../GameHeader'
 import { PileScreen } from '../PileScreen'
 import { ResolutionScreen } from '../ResolutionScreen'
@@ -187,6 +189,40 @@ function ResolutionWaiting({ state, activeName }: { state: GameState; activeName
   )
 }
 
+function MyHandOverlay({ player, onClose }: { player: Player; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-40 bg-ink/70 flex items-center justify-center px-4">
+      <div className="w-full max-w-sm bg-paper border-[3px] border-ink shadow-panel p-5 text-center animate-rise-in">
+        <CardBack px={56} className="mx-auto mb-4 rotate-[-4deg]" />
+        <h2 className="font-display text-ink text-2xl uppercase tracking-tight mb-1">Your hand</h2>
+        <p className="text-ink-soft text-sm font-body mb-4">
+          Take these from the sorted piles — nobody else should see this screen.
+        </p>
+        <div className="grid grid-cols-3 gap-3 mb-4">
+          {CREATURES.map((c) =>
+            player.hand[c] > 0 ? (
+              <div key={c} className="flex flex-col items-center gap-1 border-2 border-ink py-2.5">
+                <CreatureMark creature={c} px={36} className="text-ink" />
+                <span className="font-display text-ink text-sm tabular-nums">×{player.hand[c]}</span>
+                <span className="font-arabic text-[11px] text-ink-faint leading-none">{CREATURE_INFO[c].ar}</span>
+              </div>
+            ) : null
+          )}
+        </div>
+        <p className="font-label text-[11px] text-ink-soft uppercase tracking-widest mb-4">
+          {handSize(player.hand)} cards total
+        </p>
+        <button
+          onClick={onClose}
+          className="focus-ring w-full bg-ink text-paper font-display uppercase text-sm py-3.5 border-[3px] border-ink shadow-panel-sm hover:bg-night active:translate-x-[3px] active:translate-y-[3px] active:shadow-none transition-all"
+        >
+          Got it
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function NetGame({
   gameState,
   myGamePlayerId,
@@ -201,6 +237,20 @@ export function NetGame({
   const isActivePlayer = gameState.activePlayerId === myGamePlayerId
   const isSkeptic = gameState.skepticId === myGamePlayerId
   const active = gameState.players.find((p) => p.id === gameState.activePlayerId)
+  const myPlayer = gameState.players.find((p) => p.id === myGamePlayerId) ?? null
+
+  const [showHand, setShowHand] = useState(false)
+  const [hasAutoShownHand, setHasAutoShownHand] = useState(false)
+
+  // Show each player their hand once, the moment their own device has a
+  // dealt hand to show — this replaces the pass-the-phone DealScreen, which
+  // doesn't apply here since every device already only shows its own player.
+  useEffect(() => {
+    if (myPlayer && !hasAutoShownHand) {
+      setShowHand(true)
+      setHasAutoShownHand(true)
+    }
+  }, [myPlayer, hasAutoShownHand])
 
   // detective-gate only ever existed to hide the "you can call this early"
   // prompt from other people crowded around one shared phone. On separate
@@ -276,6 +326,17 @@ export function NetGame({
         ) : (
           <ResolutionWaiting state={gameState} activeName={active?.name ?? ''} />
         ))}
+
+      {myPlayer && (
+        <button
+          onClick={() => setShowHand(true)}
+          className="focus-ring fixed bottom-4 right-4 z-30 bg-ink text-paper font-display uppercase text-xs px-4 py-2.5 border-[3px] border-ink shadow-panel-sm hover:bg-night active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all"
+        >
+          My hand
+        </button>
+      )}
+
+      {showHand && myPlayer && <MyHandOverlay player={myPlayer} onClose={() => setShowHand(false)} />}
     </div>
   )
 }
