@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CALL_FLOOR, CREATURE_INFO, GameState } from '../engine/types'
 import { CreatureMark } from './CreatureIcon'
 
-const CALL_WINDOW_MS = 3000
+const CALL_WINDOW_MS = 7000
 
 export function PileScreen({
   state,
