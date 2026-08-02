@@ -1,6 +1,6 @@
 import { CREATURES, CREATURE_INFO, Creature, GameState } from '../engine/types'
 import { CreatureMark } from './CreatureIcon'
-import { HoldReveal } from './HoldReveal'
+import { TapReveal } from './TapReveal'
 
 export function TurnScreen({
   state,
@@ -20,9 +20,10 @@ export function TurnScreen({
     return (
       <div className="min-h-[70vh] flex items-center justify-center px-4">
         <div className="w-full max-w-md">
-          <HoldReveal
-            label={`I'm ${active.name} — hold to see my orders`}
-            onRelease={onRelease}
+          <TapReveal
+            label={`I'm ${active.name} — tap to see my orders`}
+            confirmLabel={instr.truth ? 'Ready to play' : 'Ready to choose my cards'}
+            onConfirm={onRelease}
             revealed={
               <div className="text-center">
                 <p
@@ -49,9 +50,6 @@ export function TurnScreen({
                   {instr.truth
                     ? `Play ${instr.count} real ${claimInfo.label}${instr.count > 1 ? 's' : ''}. No tricks this time.`
                     : `Play ${instr.count} card${instr.count > 1 ? 's' : ''} that are NOT ${claimInfo.label} — then claim "${countWord}" out loud like you mean it.`}
-                </p>
-                <p className="font-label text-[10px] text-ink-faint uppercase tracking-widest mt-4">
-                  release to {instr.truth ? 'play' : 'choose your cards'}
                 </p>
               </div>
             }

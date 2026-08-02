@@ -1,6 +1,6 @@
 import { CREATURE_INFO, GameState } from '../engine/types'
 import { CreatureMark } from './CreatureIcon'
-import { HoldReveal } from './HoldReveal'
+import { TapReveal } from './TapReveal'
 
 export function DetectiveScreen({
   state,
@@ -24,9 +24,10 @@ export function DetectiveScreen({
           <p className="font-label text-[11px] uppercase tracking-[0.25em] text-ink-faint text-center mb-3">
             Everyone else, look away
           </p>
-          <HoldReveal
-            label={`I'm ${skeptic.name} — hold to see the question`}
-            onRelease={onGateRelease}
+          <TapReveal
+            label={`I'm ${skeptic.name} — tap to see the question`}
+            confirmLabel="Ready to decide"
+            onConfirm={onGateRelease}
             revealed={
               <div className="text-center">
                 <div className="flex items-center justify-center gap-3 mb-3">
@@ -38,9 +39,6 @@ export function DetectiveScreen({
                 </div>
                 <p className="font-body text-ink-soft text-sm">
                   {active.name} just claimed it — pile of {count}.
-                </p>
-                <p className="font-label text-[10px] text-ink-faint uppercase tracking-widest mt-3">
-                  release to decide
                 </p>
               </div>
             }

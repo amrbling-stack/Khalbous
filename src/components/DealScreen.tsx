@@ -2,7 +2,7 @@ import { GameState, CREATURES, CREATURE_INFO } from '../engine/types'
 import { handSize } from '../engine/deck'
 import { CreatureMark } from './CreatureIcon'
 import { CardBack } from './Mascot'
-import { HoldReveal } from './HoldReveal'
+import { TapReveal } from './TapReveal'
 
 export function DealScreen({ state, onNext }: { state: GameState; onNext: () => void }) {
   const player = state.players[state.dealingIndex]
@@ -21,9 +21,10 @@ export function DealScreen({ state, onNext }: { state: GameState; onNext: () => 
 
         <CardBack px={80} className="mx-auto mb-6 rotate-[-4deg]" />
 
-        <HoldReveal
-          label={`I'm ${player.name} — hold to see my hand`}
-          onRelease={onNext}
+        <TapReveal
+          label={`I'm ${player.name} — tap to see my hand`}
+          confirmLabel="Pass to next player"
+          onConfirm={onNext}
           revealed={
             <>
               <p className="font-display text-ink text-xs uppercase tracking-tight mb-4">
@@ -41,7 +42,7 @@ export function DealScreen({ state, onNext }: { state: GameState; onNext: () => 
                 )}
               </div>
               <p className="font-label text-[11px] text-ink-soft uppercase tracking-widest mt-4">
-                {handSize(player.hand)} cards total · release to pass on
+                {handSize(player.hand)} cards total
               </p>
             </>
           }
