@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { CALL_FLOOR, CREATURE_INFO, GameState } from '../engine/types'
+import { useMemo, useState } from 'react'
+import { CALL_FLOOR, CREATURE_INFO, CREATURES, Creature, GameState } from '../engine/types'
 import { CreatureMark } from './CreatureIcon'
+import { ClaimTracker } from './ClaimTracker'
 
 export function GameHeader({
   state,
@@ -12,9 +13,26 @@ export function GameHeader({
   onToggleSound: () => void
 }) {
   const [showScores, setShowScores] = useState(false)
+  const [showClaims, setShowClaims] = useState(false)
   const sorted = [...state.players].sort((a, b) => b.score - a.score)
   const pileCount = state.pile.cards.length
   const claim = state.pile.claim
+
+  // Tally how many of each creature have been *claimed* across the whole
+  // game so far (regardless of whether the claim was true), from the turn
+  // log — not from the current pile, which only reflects the open pile.
+  const claimedCounts = useMemo(() => {
+    const counts = {} as Record<Creature, number>
+    for (const c of CREATURES) counts[c] = 0
+    for (const entry of state.turnLog) counts[entry.claim] += entry.count
+    return counts
+  }, [state.turnLog])
+
+  const tipped = useMemo(() => {
+    const t = {} as Record<Creature, boolean>
+    for (const c of CREATURES) t[c] = claimedCounts[c] > state.deckTotal[c]
+    return t
+  }, [claimedCounts, state.deckTotal])
 
   return (
     <div className="sticky top-0 z-30 bg-night border-b-[3px] border-ink">
@@ -27,6 +45,13 @@ export function GameHeader({
             </span>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => setShowClaims((s) => !s)}
+              aria-expanded={showClaims}
+              className="focus-ring border-2 border-paper/40 px-2 py-0.5 font-display text-[10px] uppercase text-paper hover:bg-blood hover:border-blood transition-colors"
+            >
+              Claims
+            </button>
             <button
               onClick={() => setShowScores((s) => !s)}
               aria-expanded={showScores}
@@ -63,6 +88,12 @@ export function GameHeader({
             {pileCount}/{CALL_FLOOR}
           </span>
         </div>
+
+        {showClaims && (
+          <div className="animate-rise-in">
+            <ClaimTracker claimed={claimedCounts} total={state.deckTotal} tipped={tipped} compact />
+          </div>
+        )}
 
         {showScores && (
           <div className="bg-paper border-2 border-ink p-2.5 animate-rise-in">
