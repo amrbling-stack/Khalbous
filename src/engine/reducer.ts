@@ -15,6 +15,7 @@ import { computeAwards, recordGameResult } from './awards'
 
 export type Action =
   | { type: 'START_GAME'; names: string[]; targetRounds: number }
+  | { type: 'START_GAME_NETWORKED'; names: string[]; targetRounds: number } // networked mode: deals and jumps straight to the first turn, no pass-the-phone dealing screen
   | { type: 'DEAL_NEXT' } // fired when the hold-to-reveal gesture releases
   | { type: 'TURN_RELEASE' } // hold-to-reveal released: truth plays instantly, lies go to selection
   | { type: 'SELECT_LIE_CARD'; card: Creature }
@@ -277,6 +278,31 @@ export function gameReducer(state: GameState, action: Action): GameState {
         notificationsEnabled: state.notificationsEnabled,
         phase: 'dealing',
       }
+    }
+
+    case 'START_GAME_NETWORKED': {
+      const names = action.names.filter((n) => n.trim().length > 0)
+      const hands = dealHands(names.length)
+      const players: Player[] = names.map((name, i) => ({
+        id: makeId('p', i),
+        name: name.trim(),
+        hand: hands[i],
+        score: 0,
+        penaltyCount: 0,
+        stats: freshStats(),
+      }))
+      const dealt: GameState = {
+        ...initialState(),
+        players,
+        playerCount: players.length,
+        deckTotal: deckTotals(players.length),
+        targetRounds: action.targetRounds,
+        soundEnabled: state.soundEnabled,
+        notificationsEnabled: state.notificationsEnabled,
+        dealingIndex: players.length,
+        rotationIndex: 0,
+      }
+      return startNextTurn(dealt)
     }
 
     case 'DEAL_NEXT': {

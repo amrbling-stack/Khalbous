@@ -13,6 +13,8 @@ import { DetectiveScreen } from './components/DetectiveScreen'
 import { ResolutionScreen } from './components/ResolutionScreen'
 import { AwardsScreen } from './components/AwardsScreen'
 import { Toasts } from './components/Toasts'
+import { ModePicker } from './components/net/ModePicker'
+import { NetworkedFlow } from './components/net/NetworkedFlow'
 
 const SAVE_KEY = 'khalbous-game-state-v2'
 
@@ -48,6 +50,7 @@ export default function App() {
     stateRef.current = state
   }, [state])
   const [confirmingQuit, setConfirmingQuit] = useState(false)
+  const [mode, setMode] = useState<'local' | 'networked' | null>(null)
 
   function dispatchTracked(action: Action) {
     setHistory((h) => [...h, stateRef.current])
@@ -82,6 +85,7 @@ export default function App() {
 
   function resetToSetup() {
     setHistory([])
+    setMode(null)
     dispatch({ type: 'NEW_GAME' })
   }
 
@@ -143,11 +147,19 @@ export default function App() {
     dispatch({ type: 'START_GAME', names, targetRounds })
   }
 
+  if (mode === 'networked') {
+    return <NetworkedFlow onExit={() => setMode(null)} />
+  }
+
   return (
     <div className="min-h-screen poster-grain">
       <Toasts toasts={toasts} onDismiss={dismiss} />
 
-      {state.phase === 'setup' && <SetupScreen onStart={handleStart} />}
+      {state.phase === 'setup' && mode === null && (
+        <ModePicker onPickLocal={() => setMode('local')} onPickNetworked={() => setMode('networked')} />
+      )}
+
+      {state.phase === 'setup' && mode === 'local' && <SetupScreen onStart={handleStart} />}
 
       {state.phase === 'dealing' && (
         <DealScreen state={state} onNext={() => dispatchTracked({ type: 'DEAL_NEXT' })} />
